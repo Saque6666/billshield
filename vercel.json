@@ -29,6 +29,10 @@
       "destination": "/views/reports.html"
     },
     {
+      "source": "/integrations",
+      "destination": "/views/integrations.html"
+    },
+    {
       "source": "/settings",
       "destination": "/views/settings.html"
     },

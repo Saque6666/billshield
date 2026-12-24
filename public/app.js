@@ -1,4 +1,4 @@
-import {analyze,SAMPLE,parseCSV,budgetStatus,CSV_TEMPLATE} from '/engine.mjs';
+import {analyze,SAMPLE,parseCSV,parseCSVReport,budgetStatus,CSV_TEMPLATE,CSV_TEMPLATES,INTEGRATIONS,slackAlertPreview} from '/engine.mjs';
 const KEY='billshield.v1';
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return{}}};
 const state=Object.assign({resources:SAMPLE,budget:10000,done:{},profile:{},theme:'light',visits:0},load());
@@ -9,7 +9,7 @@ if(state.theme==='dark')document.documentElement.dataset.theme='dark';
 const $=s=>document.querySelector(s);
 const money=n=>'$'+Math.round(n).toLocaleString('en-US');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const result=()=>analyze(state.resources);
+const result=()=>analyze(state.resources,{budget:state.budget});
 const toast=m=>{const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3200)};
 // notifications
 function notifs(){const r=result(),b=budgetStatus(r.summary.totalMonthly,state.budget),out=[];
@@ -25,7 +25,7 @@ const page=document.body.dataset.page;
 function findingCard(f){const done=state.done[f.id];
   return `<div class="card"><span class="tag ${f.priority}">${f.priority}</span> <span class="tag">${esc(f.type)}</span> ${done?'<span class="tag done">done ✓</span>':''}
   <h3>${esc(f.resource)} <span class="muted">· ${esc(f.provider)} ${esc(f.service)} · ${esc(f.env)} · owner ${esc(f.owner)}</span></h3>
-  <p>${esc(f.why)}</p><p><strong>Fix:</strong> ${esc(f.fix)}</p>
+  <p>${esc(f.why)}</p><p><strong>Fix:</strong> ${esc(f.fix)}</p>${f.also?.length?`<p class="muted">Also flagged: ${f.also.map(esc).join(', ')} — counted once, under the biggest saving above.</p>`:''}
   <p class="kpi" style="color:var(--lime)">${money(f.monthlySaving)}<small>/mo saved · ${money(f.annualSaving)}/yr · current ${money(f.monthlyCost)}/mo</small></p>
   <button class="btn ${done?'ghost':'lime'}" data-done="${esc(f.id)}">${done?'Reopen':'Mark done'}</button></div>`}
 document.addEventListener('click',e=>{const id=e.target.dataset?.done;if(id){state.done[id]=!state.done[id];save();toast(state.done[id]?'Fix marked done — savings realised 🎉':'Reopened');setTimeout(()=>location.reload(),600)}});
@@ -40,11 +40,12 @@ if(page==='dashboard'){const r=result(),s=r.summary,b=budgetStatus(s.totalMonthl
   <p><a class="btn" href="/recommendations">See all ${r.findings.length} recommendations</a> <a class="btn ghost" href="/scan">Scan a new bill</a></p>
   <div class="card"><h3>Spend by provider</h3>${Object.entries(r.byProvider).map(([k,v])=>`<p>${esc(k)} — <strong>${money(v)}/mo</strong></p><div class="bar"><i style="width:${Math.round(v/s.totalMonthly*100)}%"></i></div>`).join('')}</div>`}
 if(page==='scan'){
-  const show=()=>{const r=result(),s=r.summary;$('#scanResult').innerHTML=`<p>✅ Scanned <strong>${s.resourceCount}</strong> resources · spend ${money(s.totalMonthly)}/mo · waste <strong style="color:var(--red)">${money(s.wasteMonthly)}/mo (${s.wastePct}%)</strong> · score ${s.score}/100</p><p><a class="btn lime" href="/recommendations">See fix list</a> <a class="btn ghost" href="/dashboard">Dashboard</a></p>`};
-  $('#runScan').onclick=()=>{const rows=parseCSV($('#csv').value);if(!rows.length)return toast('Paste CSV with a header row first');state.resources=rows;state.done={};save();show();toast('Scan complete 🔍')};
+  const show=(rep)=>{const r=result(),s=r.summary;$('#scanResult').innerHTML=`<p>✅ Scanned <strong>${s.resourceCount}</strong> resources · spend ${money(s.totalMonthly)}/mo · waste <strong style="color:var(--red)">${money(s.wasteMonthly)}/mo (${s.wastePct}%)</strong> · score ${s.score}/100</p>${rep?`<p class="muted">Detected provider: <strong>${esc(rep.provider)}</strong> · imported ${rep.imported} rows${rep.duplicates?` · ${rep.duplicates} duplicate(s) removed`:''}${rep.skipped?` · ${rep.skipped} skipped`:''}</p>${rep.warnings.length?`<p class="muted">⚠️ ${rep.warnings.map(esc).join('<br>')}</p>`:''}`:''}<p><a class="btn lime" href="/recommendations">See fix list</a> <a class="btn ghost" href="/dashboard">Dashboard</a></p>`};
+  $('#runScan').onclick=()=>{const rep=parseCSVReport($('#csv').value);if(!rep.rows.length)return toast('Paste CSV with a header row first');state.resources=rep.rows;state.done={};save();show(rep);toast('Scan complete 🔍')};
   $('#loadSample').onclick=()=>{state.resources=SAMPLE;state.done={};save();show();toast('Sample cloud loaded')};
   $('#csvFile').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{$('#csv').value=t;$('#runScan').click()})};
   $('#dlTemplate').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([CSV_TEMPLATE],{type:'text/csv'}));a.download='billshield-template.csv';a.click()};
+  document.querySelectorAll('[data-template]').forEach(b=>b.onclick=()=>{const k=b.dataset.template;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([CSV_TEMPLATES[k]],{type:'text/csv'}));a.download=`billshield-template-${k}.csv`;a.click();toast(k.toUpperCase()+' template downloaded')});
   $('#addForm').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target));d.id='u'+Date.now();d.attached=true;d.tagged=true;d.owner='Me';state.resources=[...state.resources,d];save();show();toast('Resource added')};
 }
 if(page==='resources'){const render=q=>{const r=result();const rows=r.resources.filter(x=>JSON.stringify(x).toLowerCase().includes((q||'').toLowerCase()));
@@ -53,26 +54,57 @@ if(page==='resources'){const render=q=>{const r=result();const rows=r.resources.
   document.addEventListener('click',e=>{const id=e.target.dataset?.del;if(id){state.resources=state.resources.filter(x=>x.id!==id);save();render($('#q').value);toast('Resource removed')}})}
 if(page==='recommendations'){const r=result();$('#recs').innerHTML=r.findings.length?r.findings.map(findingCard).join(''):'<div class="card empty">🎉 No waste found in current scan.</div>'}
 if(page==='budgets'){$('#budget').value=state.budget||'';
-  const show=()=>{const r=result(),b=budgetStatus(r.summary.totalMonthly,state.budget);
-    $('#budgetOut').innerHTML=`<p class="kpi">${money(r.summary.totalMonthly)}<small> forecast / ${money(state.budget||0)} budget</small></p><div class="bar"><i style="width:${Math.min(100,b.pct||0)}%"></i></div><p>${b.state==='over'?'🔴':b.state==='warning'?'🟡':'🟢'} ${esc(b.message)}</p><p class="muted">After fixing all waste: ${money(r.summary.optimizedMonthly)}/mo.</p>`};
+  const show=()=>{const r=result(),b=budgetStatus(r.summary.totalMonthly,state.budget),f=r.summary.forecast;
+    $('#budgetOut').innerHTML=`<p class="kpi">${money(r.summary.totalMonthly)}<small> forecast / ${money(state.budget||0)} budget</small></p><div class="bar"><i style="width:${Math.min(100,b.pct||0)}%"></i></div><p>${b.state==='over'?'🔴':b.state==='warning'?'🟡':'🟢'} ${esc(b.message)}</p><p class="muted">After fixing all waste: ${money(r.summary.optimizedMonthly)}/mo.</p>
+    <h3>3-month forecast (5% monthly growth)</h3><table><tr><th>Month</th><th>Projected</th><th>If waste fixed</th><th>% of budget</th><th></th></tr>${f.months.map(m=>`<tr><td>Month ${m.month}</td><td>${money(m.projected)}</td><td>${money(m.optimized)}</td><td>${m.pctOfBudget??'—'}%</td><td>${m.breach?'🔴 breach':''}</td></tr>`).join('')}</table><p class="muted">${esc(f.message)}</p>`;
+    const prev=slackAlertPreview(r,state.budget);
+    $('#slackPreview').innerHTML=`<h3>Slack alert preview (demo — nothing is sent)</h3><pre class="slack">${esc(prev.text)}</pre><p class="muted">Channel ${esc(prev.channel)} · sent when forecast hits 80% or 100% of budget, or a critical GPU finding appears. Connect it on the <a href="/integrations">Integrations</a> page.</p>`};
   show();$('#saveBudget').onclick=()=>{state.budget=Number($('#budget').value)||0;save();show();toast('Guardrail saved 🛡️')}}
 if(page==='ai-costs'){const r=result();const ai=r.resources.filter(x=>x.gpu!==null||/gpu|inference|ai|ml/i.test(x.service));
   const aiFind=r.findings.filter(f=>/gpu/i.test(f.type+f.service));
-  $('#aiCosts').innerHTML=`<div class="grid"><div class="card"><p class="muted">AI/GPU spend</p><div class="kpi">${money(ai.reduce((a,x)=>a+x.monthlyCost,0))}<small>/mo</small></div><p>${ai.length} AI/GPU resources</p></div>
-  <div class="card"><p class="muted">AI/GPU waste</p><div class="kpi" style="color:var(--red)">${money(aiFind.reduce((a,f)=>a+f.monthlySaving,0))}<small>/mo</small></div><p>Idle GPUs + forgotten endpoints</p></div></div>
+  const gpuWasteById={};aiFind.forEach(f=>gpuWasteById[f.resourceId]=(gpuWasteById[f.resourceId]||0)+f.monthlySaving);
+  $('#aiCosts').innerHTML=`<div class="grid"><div class="card"><p class="muted">AI/GPU spend</p><div class="kpi">${money(r.summary.gpu.spend)}<small>/mo</small></div><p>${r.summary.gpu.count} AI/GPU resources · ${Math.round(r.summary.gpu.spend/Math.max(1,r.summary.totalMonthly)*100)}% of total spend</p></div>
+  <div class="card"><p class="muted">AI/GPU waste</p><div class="kpi" style="color:var(--red)">${money(r.summary.gpu.wasteMonthly)}<small>/mo</small></div><p>Idle GPUs + forgotten endpoints</p></div>
+  <div class="card"><p class="muted">AI/GPU annual waste</p><div class="kpi" style="color:var(--red)">${money(r.summary.gpu.wasteMonthly*12)}<small>/yr</small></div><p>Fix the findings below to reclaim it</p></div></div>
+  <div class="card"><h3>Every AI/GPU resource</h3><table><tr><th>Resource</th><th>Provider</th><th>GPU util.</th><th>Cost/mo</th><th>Waste/mo</th><th>Verdict</th></tr>${ai.map(x=>`<tr><td><strong>${esc(x.name)}</strong></td><td>${esc(x.provider)}</td><td>${x.gpu??'—'}${x.gpu!==null?'%':''}</td><td>${money(x.monthlyCost)}</td><td>${money(gpuWasteById[x.id]||0)}</td><td>${x.gpu!==null&&x.gpu<10?'🔴 idle — scale to zero':x.gpu!==null&&x.gpu<40?'🟡 under-used':'🟢 healthy'}</td></tr>`).join('')||'<tr><td colspan="6">No AI/GPU resources in the current scan.</td></tr>'}</table></div>
   ${aiFind.map(findingCard).join('')||'<div class="card empty">No idle GPU waste found. 🎉</div>'}
   <div class="card"><h3>AI cost rules</h3><p>• GPU under 10% utilisation = critical.<br>• Scale inference to zero when idle.<br>• Delete old model endpoints (v1, v2…) after each launch.<br>• Tag every AI experiment with owner + expiry date.</p></div>`}
 if(page==='reports'){const r=result(),s=r.summary;
   $('#report').innerHTML=`<div class="card"><h2>Cloud waste report</h2><p>Spend ${money(s.totalMonthly)}/mo · waste ${money(s.wasteMonthly)}/mo (${s.wastePct}%) · score ${s.score}/100 (${s.grade}) · annual waste ${money(s.wasteAnnual)}</p>
   <table><tr><th>Resource</th><th>Finding</th><th>Priority</th><th>Saving/mo</th><th>Status</th></tr>${r.findings.map(f=>`<tr><td>${esc(f.resource)}</td><td>${esc(f.type)}</td><td><span class="tag ${f.priority}">${f.priority}</span></td><td>${money(f.monthlySaving)}</td><td>${state.done[f.id]?'done':'open'}</td></tr>`).join('')}</table></div>`;
   $('#exportCsv').onclick=()=>{const csv='resource,finding,priority,monthlySaving,annualSaving,status\n'+r.findings.map(f=>[f.resource,f.type,f.priority,f.monthlySaving,f.annualSaving,state.done[f.id]?'done':'open'].join(',')).join('\n');
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='billshield-findings.csv';a.click()}}
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='billshield-findings.csv';a.click()}
+  const dl=(name,text,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()};
+  $('#exportJson').onclick=()=>dl('billshield-report.json',JSON.stringify({generatedAt:new Date().toISOString(),summary:s,findings:r.findings.map(f=>({...f,status:state.done[f.id]?'done':'open'}))},null,2),'application/json');
+  $('#exportMd').onclick=()=>{const md=['# BillShield waste report','',`Generated ${new Date().toISOString().slice(0,10)} · Spend ${money(s.totalMonthly)}/mo · Waste ${money(s.wasteMonthly)}/mo (${s.wastePct}%) · Score ${s.score}/100 (${s.grade}) · Annual waste ${money(s.wasteAnnual)}`,'','| Resource | Finding | Priority | Saving/mo | Fix |','|---|---|---|---|---|',...r.findings.map(f=>`| ${f.resource} | ${f.type} | ${f.priority} | ${money(f.monthlySaving)} | ${f.fix} |`)].join('\n');dl('billshield-report.md',md,'text/markdown')}};
 if(page==='notifications'){$('#notifs').innerHTML=ns.length?ns.map(n=>`<div class="card"><h3>${n.icon} ${esc(n.title)}</h3><p>${esc(n.body)}</p><a class="btn ghost" href="${n.href}">Open</a></div>`).join(''):'<div class="card empty">🎉 All clear. No budget or waste alerts.</div>'}
 if(page==='settings'){$('#themeBtn').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';save();location.reload()};
   $('#clearData').onclick=()=>{if(confirm('Delete all BillShield local data?')){localStorage.removeItem(KEY);toast('Deleted');setTimeout(()=>location.href='/',600)}};
   $('#exportData').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='billshield-data.json';a.click()}}
 if(page==='profile'){$('#pname').value=state.profile.name||'';$('#pteam').value=state.profile.team||'';
   $('#saveProfile').onclick=()=>{state.profile={name:$('#pname').value,team:$('#pteam').value};save();toast('Profile saved')}}
+if(page==='integrations'){const conns=JSON.parse(localStorage.getItem('billshield.integrations')||'{}');
+  const render=()=>{$('#integList').innerHTML=INTEGRATIONS.map(i=>{const on=!!conns[i.id];
+    return `<div class="card"><h3>${i.icon} ${esc(i.name)} ${on?'<span class="tag done">connected (demo)</span>':'<span class="tag">not connected</span>'}</h3><p>${esc(i.desc)}</p><p class="muted">${esc(i.setup)}</p>
+    <button class="btn ${on?'ghost':''}" data-integ="${i.id}">${on?'Disconnect':'Connect (demo)'}</button>
+    ${i.id==='slack'?`<button class="btn ghost" data-testalert="slack">Send test alert</button>`:''}</div>`}).join('')};
+  render();
+  $('#integList').addEventListener('click',e=>{const id=e.target.dataset?.integ;
+    if(id){conns[id]=!conns[id];localStorage.setItem('billshield.integrations',JSON.stringify(conns));render();toast(conns[id]?INTEGRATIONS.find(i=>i.id===id).name+' connected (demo)':'Disconnected')}
+    if(e.target.dataset?.testalert){const prev=slackAlertPreview(result(),state.budget);$('#slackTest').innerHTML=`<div class="card"><h3>Slack test alert (demo — nothing sent)</h3><pre class="slack">${esc(prev.text)}</pre><p class="muted">Channel ${esc(prev.channel)} · as ${esc(prev.username)}</p></div>`;toast('Test alert preview ready 💬')}});
+}
+// Onboarding tour — first visit only, restartable from Help.
+const TOUR=[{title:'Welcome to BillShield',body:'In 60 seconds: scan a bill, see the waste, fix the biggest saving first.'},{title:'1 · Scan your bill',body:'Paste or upload a CSV from AWS, Azure or GCP — or load the sample cloud. No credentials needed.',href:'/scan'},{title:'2 · Fix by money saved',body:'Every finding is ranked by monthly saving, with a plain-language fix and a done tracker.',href:'/recommendations'},{title:'3 · Set a guardrail',body:'Set a monthly budget. BillShield warns at 80% and 100% of forecast — before bill shock.',href:'/budgets'},{title:'Done — you are protected',body:'Check the AI/GPU view for idle GPUs, and export a report to share with your team.',href:'/dashboard'}];
+function startTour(step=0){let host=$('#tour');if(!host){host=document.createElement('div');host.id='tour';document.body.appendChild(host)}
+  if(step>=TOUR.length){localStorage.setItem('billshield.tourDone','1');host.innerHTML='';return}
+  const t=TOUR[step];
+  host.innerHTML=`<div class="tour" role="dialog" aria-label="Onboarding tour"><div class="tourcard"><p class="muted">Step ${step+1} of ${TOUR.length}</p><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p>
+  <p><button class="btn" id="tourNext">${step===TOUR.length-1?'Finish':'Next'}</button> <button class="btn ghost" id="tourSkip">Skip tour</button></p></div></div>`;
+  $('#tourNext').onclick=()=>{if(t.href&&step<TOUR.length-1){location.href=t.href;localStorage.setItem('billshield.tourStep',String(step+1))}else startTour(step+1)};
+  $('#tourSkip').onclick=()=>{localStorage.setItem('billshield.tourDone','1');$('#tour').innerHTML='';toast('Tour skipped — restart it from Help anytime')}}
+const savedStep=Number(localStorage.getItem('billshield.tourStep')||0);
+if(!localStorage.getItem('billshield.tourDone')&&savedStep<TOUR.length){localStorage.removeItem('billshield.tourStep');setTimeout(()=>startTour(savedStep),1200)}
+if(page==='help'){$('#tourBtn').onclick=()=>{localStorage.removeItem('billshield.tourDone');startTour(0)}}
 // install popup
 let deferred=null;const standalone=matchMedia('(display-mode: standalone)').matches;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;maybePop()});

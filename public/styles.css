@@ -36,6 +36,11 @@ footer a{color:#d9d2f5;display:block;margin:.35rem 0}footer h4{color:#fff}
 .toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1b1035;color:#fff;padding:.8rem 1.2rem;border-radius:999px;z-index:99;box-shadow:var(--shadow)}
 .installpop{position:fixed;bottom:1rem;right:1rem;max-width:360px;background:var(--surface);border-radius:20px;box-shadow:var(--shadow);padding:1.1rem;z-index:80;border:1px solid var(--border)}
 .empty{text-align:center;padding:2.5rem 1rem}
+.tour{position:fixed;inset:0;background:rgba(27,16,53,.55);z-index:120;display:grid;place-items:end center;padding:1rem}
+.tourcard{background:var(--surface);color:var(--ink);border-radius:22px;box-shadow:var(--shadow);padding:1.4rem;max-width:520px;width:100%;margin-bottom:2rem;border:1px solid var(--border)}
+.tourcard h3{margin:.2rem 0 .4rem}
+pre.slack{background:#1b1035;color:#e9e4ff;padding:1rem;border-radius:14px;white-space:pre-wrap;word-break:break-word;font-size:.85rem;line-height:1.5;overflow-x:auto}
+@media(max-width:1200px){.layout{grid-template-columns:190px 1fr}aside.side a{font-size:.92rem}}
 @media(max-width:899px){.layout{grid-template-columns:1fr}aside.side{display:none}.top nav a.hidem{display:none}
 .bottomnav{display:flex;position:fixed;bottom:0;left:0;right:0;background:#2e1065;z-index:60;justify-content:space-around;padding:.35rem 0 calc(.35rem + env(safe-area-inset-bottom))}
 .bottomnav a{color:#cfc4f5;font-size:.68rem;text-align:center;padding:.3rem}.bottomnav a.active{color:#fff;font-weight:800}
