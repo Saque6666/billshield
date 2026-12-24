@@ -1,0 +1,72 @@
+{
+  "rewrites": [
+    {
+      "source": "/dashboard",
+      "destination": "/views/dashboard.html"
+    },
+    {
+      "source": "/scan",
+      "destination": "/views/scan.html"
+    },
+    {
+      "source": "/resources",
+      "destination": "/views/resources.html"
+    },
+    {
+      "source": "/recommendations",
+      "destination": "/views/recommendations.html"
+    },
+    {
+      "source": "/budgets",
+      "destination": "/views/budgets.html"
+    },
+    {
+      "source": "/ai-costs",
+      "destination": "/views/ai-costs.html"
+    },
+    {
+      "source": "/reports",
+      "destination": "/views/reports.html"
+    },
+    {
+      "source": "/settings",
+      "destination": "/views/settings.html"
+    },
+    {
+      "source": "/profile",
+      "destination": "/views/profile.html"
+    },
+    {
+      "source": "/notifications",
+      "destination": "/views/notifications.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/views/about.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/views/privacy.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/views/terms.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/views/contact.html"
+    },
+    {
+      "source": "/help",
+      "destination": "/views/help.html"
+    },
+    {
+      "source": "/install",
+      "destination": "/views/install.html"
+    },
+    {
+      "source": "/offline",
+      "destination": "/views/offline.html"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "BillShield \u2014 Stop Cloud Bill Shock",
+  "short_name": "BillShield",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#2e1065",
+  "theme_color": "#2e1065",
+  "description": "Find idle, oversized, orphaned and idle-GPU cloud waste before the invoice lands.",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Scan my bill",
+      "url": "/scan"
+    },
+    {
+      "name": "Recommendations",
+      "url": "/recommendations"
+    }
+  ]
+}

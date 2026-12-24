@@ -1,0 +1,14 @@
+{
+  "name": "billshield",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BillShield \u2014 cloud cost guardrail. Find idle, oversized, orphaned and idle-GPU waste before the invoice lands. By SAQUE.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
