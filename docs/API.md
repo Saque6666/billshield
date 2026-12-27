@@ -1,20 +1,30 @@
-# BillShield API — v1.1.0
+# BillShield API — v1.2.0
 
 Base: same origin as the app (local dev `http://localhost:3000`, live `https://billshield-cloud.vercel.app`).
-All endpoints are JSON. No auth yet — the app is single-user, local-first; add auth before any multi-user deployment.
+All endpoints are JSON. Authenticated endpoints need the `bs_session` HttpOnly cookie from `/api/auth/login` or `/api/auth/signup`. Stateless analysis (`/api/analyze`, `/api/forecast`, `/api/sample`) stays public.
 
 ## Endpoints
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/health` | — | `{ok, service, version, pwa}` |
+| GET | `/api/health` | — | `{ok, service, version, pwa, auth, persistence:{kind, ephemeral, note}, cloud:{aws, azure, gcp}}` |
 | GET | `/api/sample` | — | Sample resources + full analysis |
 | POST | `/api/analyze` | `{resources[], csv?, budget?, growthPct?}` | Analysis + `budget` guardrail status |
 | POST | `/api/forecast` | `{totalMonthly, wasteMonthly?, budget?, months?, growthPct?}` | `{forecast, budget}` |
-| GET | `/api/integrations` | — | Mock integration list + connected state |
-| POST | `/api/integrations/:id/connect` | `{}` (any config) | `{ok, detail}` — demo only |
-| POST | `/api/integrations/:id/disconnect` | — | `{ok, detail}` — demo only |
-| POST | `/api/integrations/:id/test-alert` | `{resources?, budget?}` | Slack alert preview (nothing sent) |
+| POST | `/api/auth/signup` | `{email, password, name?}` | `{ok, user}` + session cookie (201) |
+| POST | `/api/auth/login` | `{email, password}` | `{ok, user}` + session cookie |
+| POST | `/api/auth/logout` | — | `{ok}` + cleared cookie |
+| GET | `/api/auth/me` | — | `{user}` or `{user:null}` |
+| GET | `/api/workspace` | — | `{user, workspace}` (auth) |
+| PUT | `/api/workspace` | `{resources?, budget?, done?, profile?}` | `{ok, workspace}` (auth) |
+| GET | `/api/scans` | — | Scan snapshots, newest first (auth) |
+| POST | `/api/scans` | `{csv?, resources?, budget?}` | Analysis + stored scan (auth) |
+| GET | `/api/integrations` | — | Real integration list with `status` (`live` / `configured` / `needs-credentials`), `configured`, `missing` env vars |
+| POST | `/api/integrations/:id/connect` | `{}` for cloud; `{webhookUrl}` for Slack | Real verification result (auth for Slack) |
+| POST | `/api/integrations/:id/disconnect` | — | `{ok, detail}` |
+| POST | `/api/integrations/:id/sync` | — | Live billing pull merged into workspace + analysis (auth) |
+| POST | `/api/integrations/:id/test-alert` | `{resources?, budget?}` | `{ok, sent, preview}` — `sent:true` only when a Slack webhook is saved |
+| POST | `/api/remediate` | `{provider:'aws', action:'stop-instance'\|'tag', resourceId, tag?, dryRun?, confirm?}` | Dry-run plan by default; real execution only with `confirm:true` (auth) |
 
 ## Analysis shape (`POST /api/analyze`)
 

@@ -3,7 +3,19 @@ const KEY='billshield.v1';
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch{return{}}};
 const state=Object.assign({resources:SAMPLE,budget:10000,done:{},profile:{},theme:'light',visits:0},load());
 state.visits=(state.visits||0)+1;
-const save=()=>localStorage.setItem(KEY,JSON.stringify(state));
+let serverUser=null,serverOnline=false;
+// Server sync (v1.2.0): when logged in, the workspace lives server-side
+// (Postgres/Blob/file — see Settings for which). localStorage stays as the
+// offline cache, so the app still works with no account and no network.
+const save=()=>{localStorage.setItem(KEY,JSON.stringify(state));
+  if(serverUser){fetch('/api/workspace',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({resources:state.resources,budget:state.budget,done:state.done,profile:state.profile})}).catch(()=>{})}};
+async function serverSync(){try{
+  const me=await (await fetch('/api/auth/me')).json();serverUser=me.user||null;
+  if(!serverUser)return;
+  const w=await (await fetch('/api/workspace')).json();
+  if(w.workspace){if(w.workspace.resources?.length)state.resources=w.workspace.resources;if(typeof w.workspace.budget==='number'&&w.workspace.budget)state.budget=w.workspace.budget;state.done=w.workspace.done||state.done;state.profile={...state.profile,...(w.workspace.profile||{})};serverOnline=true;localStorage.setItem(KEY,JSON.stringify(state))}
+}catch{/* offline / not logged in — localStorage cache is the fallback */}}
+serverSync().then(()=>{if(serverUser&&!sessionStorage.getItem('bs.synced')&&['dashboard','resources','recommendations','budgets','ai-costs','reports'].includes(page)){sessionStorage.setItem('bs.synced','1');location.reload()}});
 save();
 if(state.theme==='dark')document.documentElement.dataset.theme='dark';
 const $=s=>document.querySelector(s);
@@ -26,7 +38,7 @@ function findingCard(f){const done=state.done[f.id];
   return `<div class="card"><span class="tag ${f.priority}">${f.priority}</span> <span class="tag">${esc(f.type)}</span> ${done?'<span class="tag done">done ✓</span>':''}
   <h3>${esc(f.resource)} <span class="muted">· ${esc(f.provider)} ${esc(f.service)} · ${esc(f.env)} · owner ${esc(f.owner)}</span></h3>
   <p>${esc(f.why)}</p><p><strong>Fix:</strong> ${esc(f.fix)}</p>${f.also?.length?`<p class="muted">Also flagged: ${f.also.map(esc).join(', ')} — counted once, under the biggest saving above.</p>`:''}
-  <p class="kpi" style="color:var(--lime)">${money(f.monthlySaving)}<small>/mo saved · ${money(f.annualSaving)}/yr · current ${money(f.monthlyCost)}/mo</small></p>
+  <p class="kpi" style="color:var(--lime)">${money(f.monthlySaving)}<small>/mo saved (estimate) · ${money(f.annualSaving)}/yr · current ${money(f.monthlyCost)}/mo</small></p>
   <button class="btn ${done?'ghost':'lime'}" data-done="${esc(f.id)}">${done?'Reopen':'Mark done'}</button></div>`}
 document.addEventListener('click',e=>{const id=e.target.dataset?.done;if(id){state.done[id]=!state.done[id];save();toast(state.done[id]?'Fix marked done — savings realised 🎉':'Reopened');setTimeout(()=>location.reload(),600)}});
 if(page==='dashboard'){const r=result(),s=r.summary,b=budgetStatus(s.totalMonthly,state.budget);
@@ -58,7 +70,7 @@ if(page==='budgets'){$('#budget').value=state.budget||'';
     $('#budgetOut').innerHTML=`<p class="kpi">${money(r.summary.totalMonthly)}<small> forecast / ${money(state.budget||0)} budget</small></p><div class="bar"><i style="width:${Math.min(100,b.pct||0)}%"></i></div><p>${b.state==='over'?'🔴':b.state==='warning'?'🟡':'🟢'} ${esc(b.message)}</p><p class="muted">After fixing all waste: ${money(r.summary.optimizedMonthly)}/mo.</p>
     <h3>3-month forecast (5% monthly growth)</h3><table><tr><th>Month</th><th>Projected</th><th>If waste fixed</th><th>% of budget</th><th></th></tr>${f.months.map(m=>`<tr><td>Month ${m.month}</td><td>${money(m.projected)}</td><td>${money(m.optimized)}</td><td>${m.pctOfBudget??'—'}%</td><td>${m.breach?'🔴 breach':''}</td></tr>`).join('')}</table><p class="muted">${esc(f.message)}</p>`;
     const prev=slackAlertPreview(r,state.budget);
-    $('#slackPreview').innerHTML=`<h3>Slack alert preview (demo — nothing is sent)</h3><pre class="slack">${esc(prev.text)}</pre><p class="muted">Channel ${esc(prev.channel)} · sent when forecast hits 80% or 100% of budget, or a critical GPU finding appears. Connect it on the <a href="/integrations">Integrations</a> page.</p>`};
+    $('#slackPreview').innerHTML=`<h3>Slack alert preview</h3><pre class="slack">${esc(prev.text)}</pre><p class="muted">Channel ${esc(prev.channel)} · sent when forecast hits 80% or 100% of budget, or a critical GPU finding appears — once a Slack webhook is saved on the <a href="/integrations">Integrations</a> page. Without a webhook this is a preview only; nothing is sent.</p>`};
   show();$('#saveBudget').onclick=()=>{state.budget=Number($('#budget').value)||0;save();show();toast('Guardrail saved 🛡️')}}
 if(page==='ai-costs'){const r=result();const ai=r.resources.filter(x=>x.gpu!==null||/gpu|inference|ai|ml/i.test(x.service));
   const aiFind=r.findings.filter(f=>/gpu/i.test(f.type+f.service));
@@ -80,21 +92,63 @@ if(page==='reports'){const r=result(),s=r.summary;
 if(page==='notifications'){$('#notifs').innerHTML=ns.length?ns.map(n=>`<div class="card"><h3>${n.icon} ${esc(n.title)}</h3><p>${esc(n.body)}</p><a class="btn ghost" href="${n.href}">Open</a></div>`).join(''):'<div class="card empty">🎉 All clear. No budget or waste alerts.</div>'}
 if(page==='settings'){$('#themeBtn').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';save();location.reload()};
   $('#clearData').onclick=()=>{if(confirm('Delete all BillShield local data?')){localStorage.removeItem(KEY);toast('Deleted');setTimeout(()=>location.href='/',600)}};
-  $('#exportData').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='billshield-data.json';a.click()}}
+  $('#exportData').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='billshield-data.json';a.click()};
+  // Real account (v1.2.0): server-side login; workspace syncs across devices.
+  const acct=$('#accountBox');
+  const renderAcct=async()=>{if(!acct)return;
+    const me=await (await fetch('/api/auth/me')).json();
+    const h=await (await fetch('/api/health')).json();
+    const st=$('#storageBox');if(st)st.innerHTML=`<p><strong>Server storage:</strong> ${esc(h.persistence.kind)} ${h.persistence.ephemeral?'· <span style="color:var(--red)">ephemeral on this deployment</span>':'· durable'}<br><span class="muted">${esc(h.persistence.note)}</span></p><p class="muted">Cloud credentials configured on the server: AWS ${h.cloud.aws?'✓':'—'} · Azure ${h.cloud.azure?'✓':'—'} · GCP ${h.cloud.gcp?'✓':'—'} (env vars only — never from this browser).</p>`;
+    acct.innerHTML=me.user?`<p>Logged in as <strong>${esc(me.user.name)}</strong> (${esc(me.user.email)}) — your scans, budget and fix progress sync to the server.</p><button class="btn ghost" id="logoutBtn">Log out</button>`
+    :`<p class="muted">No account yet — data stays on this device only. Create an account to sync across devices and keep scans server-side.</p>
+    <p><input id="aEmail" type="email" placeholder="Email" autocomplete="email" style="margin:2px"> <input id="aPass" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" style="margin:2px"> <input id="aName" type="text" placeholder="Name (optional)" style="margin:2px"></p>
+    <p><button class="btn" id="loginBtn">Log in</button> <button class="btn ghost" id="signupBtn">Create account</button></p><p id="authMsg" class="muted"></p>`;
+    const post=async(path,body)=>{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok){const m=$('#authMsg');if(m)m.textContent=j.error||'Something went wrong.';return false}return true};
+    $('#loginBtn')?.addEventListener('click',async()=>{if(await post('/api/auth/login',{email:$('#aEmail').value,password:$('#aPass').value})){toast('Logged in');location.reload()}});
+    $('#signupBtn')?.addEventListener('click',async()=>{if(await post('/api/auth/signup',{email:$('#aEmail').value,password:$('#aPass').value,name:$('#aName').value})){toast('Account created');location.reload()}});
+    $('#logoutBtn')?.addEventListener('click',async()=>{await fetch('/api/auth/logout',{method:'POST'});sessionStorage.removeItem('bs.synced');location.reload()});
+  };
+  renderAcct();}
 if(page==='profile'){$('#pname').value=state.profile.name||'';$('#pteam').value=state.profile.team||'';
   $('#saveProfile').onclick=()=>{state.profile={name:$('#pname').value,team:$('#pteam').value};save();toast('Profile saved')}}
-if(page==='integrations'){const conns=JSON.parse(localStorage.getItem('billshield.integrations')||'{}');
-  const render=()=>{$('#integList').innerHTML=INTEGRATIONS.map(i=>{const on=!!conns[i.id];
-    return `<div class="card"><h3>${i.icon} ${esc(i.name)} ${on?'<span class="tag done">connected (demo)</span>':'<span class="tag">not connected</span>'}</h3><p>${esc(i.desc)}</p><p class="muted">${esc(i.setup)}</p>
-    <button class="btn ${on?'ghost':''}" data-integ="${i.id}">${on?'Disconnect':'Connect (demo)'}</button>
-    ${i.id==='slack'?`<button class="btn ghost" data-testalert="slack">Send test alert</button>`:''}</div>`}).join('')};
+if(page==='integrations'){
+  // Real integrations (v1.2.0): statuses come from the server. Cloud connect
+  // verifies read-only credentials held as server env vars; Sync pulls live
+  // billing data into your workspace. Nothing here is a demo toggle.
+  const render=async()=>{const r=await (await fetch('/api/integrations')).json();const list=r.integrations||[];
+    $('#integList').innerHTML=list.map(i=>{const st=i.status||'needs-credentials';
+      const badge=st==='live'?'<span class="tag done">● live</span>':st==='configured'?'<span class="tag">● credentials set — not synced yet</span>':'<span class="tag high">● needs credentials</span>';
+      return `<div class="card"><h3>${i.icon} ${esc(i.name)} ${badge}</h3><p>${esc(i.desc)}</p><p class="muted">${esc(i.setup)}</p>
+      ${i.missing?.length?`<p class="muted">Missing server env vars: <code>${i.missing.map(esc).join(', ')}</code></p>`:''}
+      ${i.lastSyncAt?`<p class="muted">Last sync: ${esc(i.lastSyncAt)} · ${i.lastSyncRows??0} cost rows</p>`:''}
+      ${i.lastError?`<p class="muted" style="color:var(--red)">${esc(i.lastError)}</p>`:''}
+      ${i.kind==='cloud'?`<button class="btn" data-sync="${i.id}">Sync live costs</button> <button class="btn ghost" data-verify="${i.id}">Verify connection</button>`:''}
+      ${i.id==='slack'?`<p><input id="slackUrl" type="url" placeholder="https://hooks.slack.com/services/…" style="width:min(420px,100%)" value=""></p><button class="btn" data-save-slack="1">Save webhook</button> <button class="btn ghost" data-testalert="slack">Send test alert</button>`:''}
+      <p id="msg-${i.id}" class="muted"></p></div>`}).join('')};
   render();
-  $('#integList').addEventListener('click',e=>{const id=e.target.dataset?.integ;
-    if(id){conns[id]=!conns[id];localStorage.setItem('billshield.integrations',JSON.stringify(conns));render();toast(conns[id]?INTEGRATIONS.find(i=>i.id===id).name+' connected (demo)':'Disconnected')}
-    if(e.target.dataset?.testalert){const prev=slackAlertPreview(result(),state.budget);$('#slackTest').innerHTML=`<div class="card"><h3>Slack test alert (demo — nothing sent)</h3><pre class="slack">${esc(prev.text)}</pre><p class="muted">Channel ${esc(prev.channel)} · as ${esc(prev.username)}</p></div>`;toast('Test alert preview ready 💬')}});
+  $('#integList').addEventListener('click',async e=>{
+    const syncId=e.target.dataset?.sync, verifyId=e.target.dataset?.verify;
+    const say=(id,m)=>{const el=document.querySelector('#msg-'+id);if(el)el.textContent=m};
+    if(syncId){say(syncId,'Syncing live billing data…');
+      const r=await fetch('/api/integrations/'+syncId+'/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const j=await r.json();
+      if(!r.ok){say(syncId,j.error||j.detail||'Sync failed.');toast(j.error||'Sync needs login / credentials');}
+      else{say(syncId,`Live sync done — ${j.rows} cost rows from ${j.provider}.`);toast('Live costs synced — see Dashboard');setTimeout(()=>location.href='/dashboard',900)}
+      render();return}
+    if(verifyId){say(verifyId,'Verifying read-only credentials…');
+      const r=await fetch('/api/integrations/'+verifyId+'/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      const j=await r.json();say(verifyId,j.detail||j.error||'');toast(j.ok?'Verified live':'Not connected');render();return}
+    if(e.target.dataset?.saveSlack){const url=document.querySelector('#slackUrl')?.value||'';
+      const r=await fetch('/api/integrations/slack/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({webhookUrl:url})});
+      const j=await r.json();say('slack',j.detail||j.error||'');toast(j.ok?'Slack webhook saved':'Check the webhook URL');render();return}
+    if(e.target.dataset?.testalert){const prev=slackAlertPreview(result(),state.budget);
+      const r=await fetch('/api/integrations/slack/test-alert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resources:state.resources,budget:state.budget})});
+      const j=await r.json();
+      $('#slackTest').innerHTML=`<div class="card"><h3>Slack test alert ${j.sent?'— sent for real ✓':'— preview only'}</h3><pre class="slack">${esc((j.preview||prev).text)}</pre><p class="muted">${esc(j.note||j.error||('Channel '+prev.channel))}</p></div>`;
+      toast(j.sent?'Test alert sent to Slack':'Preview only — save a webhook to send');}});
 }
 // Onboarding tour — first visit only, restartable from Help.
-const TOUR=[{title:'Welcome to BillShield',body:'In 60 seconds: scan a bill, see the waste, fix the biggest saving first.'},{title:'1 · Scan your bill',body:'Paste or upload a CSV from AWS, Azure or GCP — or load the sample cloud. No credentials needed.',href:'/scan'},{title:'2 · Fix by money saved',body:'Every finding is ranked by monthly saving, with a plain-language fix and a done tracker.',href:'/recommendations'},{title:'3 · Set a guardrail',body:'Set a monthly budget. BillShield warns at 80% and 100% of forecast — before bill shock.',href:'/budgets'},{title:'Done — you are protected',body:'Check the AI/GPU view for idle GPUs, and export a report to share with your team.',href:'/dashboard'}];
+const TOUR=[{title:'Welcome to BillShield',body:'In 60 seconds: scan a bill, see the waste, fix the biggest saving first.'},{title:'1 · Scan your bill',body:'Paste or upload a CSV from AWS, Azure or GCP — or load the sample cloud. No credentials needed. Or log in and sync live costs from Integrations.',href:'/scan'},{title:'2 · Fix by money saved',body:'Every finding is ranked by monthly saving, with a plain-language fix and a done tracker.',href:'/recommendations'},{title:'3 · Set a guardrail',body:'Set a monthly budget. BillShield warns at 80% and 100% of forecast — before bill shock.',href:'/budgets'},{title:'Done — you are protected',body:'Check the AI/GPU view for idle GPUs, and export a report to share with your team.',href:'/dashboard'}];
 function startTour(step=0){let host=$('#tour');if(!host){host=document.createElement('div');host.id='tour';document.body.appendChild(host)}
   if(step>=TOUR.length){localStorage.setItem('billshield.tourDone','1');host.innerHTML='';return}
   const t=TOUR[step];

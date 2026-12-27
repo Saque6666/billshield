@@ -1,4 +1,4 @@
-// BillShield waste engine v1.1.0 — shared by server, browser and tests. No dependencies.
+// BillShield waste engine v1.2.0 — shared by server, browser and tests. No dependencies.
 // International framing only. Credit: SAQUE.
 export const SAMPLE = [
   {id:'r1',name:'api-prod-1',provider:'AWS',service:'EC2 Compute',env:'production',monthlyCost:1240,cpu:62,gpu:null,idleDays:0,attached:true,tagged:true,owner:'Platform',region:'us-east-1'},
@@ -35,7 +35,7 @@ export function analyze(input,opts={}){
     const top=cands[0];
     // No double-counting: exactly ONE finding per resource — the highest-rate
     // candidate. Lesser candidates are listed as context only, never summed.
-    findings.push({id:r.id+'-'+top.type.toLowerCase().replace(/[^a-z]+/g,'-'),resourceId:r.id,resource:r.name,provider:r.provider,service:r.service,env:r.env,owner:r.owner,monthlyCost:r.monthlyCost,type:top.type,priority:top.priority,why:top.why,fix:top.fix,also:cands.slice(1).map(c=>c.type),monthlySaving:Math.round(r.monthlyCost*top.rate),annualSaving:Math.round(r.monthlyCost*top.rate*12),status:'open'});
+    findings.push({id:r.id+'-'+top.type.toLowerCase().replace(/[^a-z]+/g,'-'),resourceId:r.id,resource:r.name,provider:r.provider,service:r.service,env:r.env,owner:r.owner,monthlyCost:r.monthlyCost,type:top.type,priority:top.priority,why:top.why,fix:top.fix,also:cands.slice(1).map(c=>c.type),monthlySaving:Math.round(r.monthlyCost*top.rate),annualSaving:Math.round(r.monthlyCost*top.rate*12),savingKind:'estimate',status:'open'});
   }
   findings.sort((a,b)=>b.monthlySaving-a.monthlySaving);
   const total=resources.reduce((s,r)=>s+r.monthlyCost,0);
@@ -46,7 +46,7 @@ export function analyze(input,opts={}){
   for(const f of findings)byType[f.type]=(byType[f.type]||0)+f.monthlySaving;
   const gpuResources=resources.filter(r=>r.gpu!==null||/gpu|inference/i.test(r.service));
   const gpuWaste=findings.filter(f=>/gpu/i.test(f.type)).reduce((s,f)=>s+f.monthlySaving,0);
-  return{resources,findings,summary:{resourceCount:resources.length,totalMonthly:Math.round(total),wasteMonthly:Math.round(waste),wasteAnnual:Math.round(waste*12),wastePct,score:Math.max(0,Math.min(100,100-wastePct)),grade:wastePct<10?'A':wastePct<20?'B':wastePct<30?'C':'D',critical:findings.filter(f=>f.priority==='critical').length,untagged:resources.filter(r=>!r.tagged).length,forecastMonthly:Math.round(total),optimizedMonthly:Math.round(total-waste),gpu:{count:gpuResources.length,spend:Math.round(gpuResources.reduce((s,r)=>s+r.monthlyCost,0)),wasteMonthly:Math.round(gpuWaste)},forecast:forecast(total,opts.budget,3,opts.growthPct??5,waste),byEnv,byProvider},byProvider,byType,byEnv};
+  return{resources,findings,summary:{resourceCount:resources.length,totalMonthly:Math.round(total),wasteMonthly:Math.round(waste),wasteAnnual:Math.round(waste*12),wastePct,score:Math.max(0,Math.min(100,100-wastePct)),grade:wastePct<10?'A':wastePct<20?'B':wastePct<30?'C':'D',critical:findings.filter(f=>f.priority==='critical').length,untagged:resources.filter(r=>!r.tagged).length,forecastMonthly:Math.round(total),optimizedMonthly:Math.round(total-waste),savingsKind:'estimate',savingsNote:'All savings are utilisation-rule estimates, not measured bills — confirm with the resource owner before acting.',gpu:{count:gpuResources.length,spend:Math.round(gpuResources.reduce((s,r)=>s+r.monthlyCost,0)),wasteMonthly:Math.round(gpuWaste)},forecast:forecast(total,opts.budget,3,opts.growthPct??5,waste),byEnv,byProvider},byProvider,byType,byEnv};
 }
 // --- Forecast: month-by-month projection with a growth assumption, plus the
 // optimised (all waste fixed) line, and the first month the budget is breached.
@@ -55,6 +55,7 @@ export function forecast(totalMonthly,budget,months=3,growthPct=5,wasteMonthly=0
   const optimized=Math.max(0,Math.round(totalMonthly-wasteMonthly));
   for(let m=1;m<=months;m++){const projected=Math.round(totalMonthly*Math.pow(g,m-1));
     out.push({month:m,projected,optimized,pctOfBudget:b?Math.round(projected/b*100):null,breach:!!b&&projected>=b})}
+  // Optimised line: spend with all detected waste fixed, held flat.
   const breachMonth=out.find(m=>m.breach)?.month??null;
   return{months:out,breachMonth,message:!b?'Set a monthly budget to activate forecast alerts.':breachMonth?`Budget breached in month ${breachMonth} at current growth — fix critical findings now.`:`No budget breach forecast in the next ${months} months at ${growthPct}% monthly growth.`};
 }
@@ -102,6 +103,7 @@ export function parseCSVReport(text){
     const cells=splitRow(l);const o={id:'imp'+(i+1)};
     head.forEach((h,j)=>{if(ALIASES[h])o[ALIASES[h]]=cells[j]});
     const r=normalize(o,i);
+    if(r.provider==='Unknown'&&provider!=='Unknown')r.provider=provider; // CUR/Azure/GCP exports name no provider column — stamp the detected one
     if(!r.name||r.name.startsWith('resource-')){skipped++;return}
     const key=(r.name+'|'+r.provider+'|'+r.service).toLowerCase();
     if(seen.has(key)){duplicates++;return}
@@ -120,14 +122,18 @@ export function budgetStatus(totalMonthly,budget){
   const pct=Math.round(totalMonthly/b*100);
   return{state:pct>=100?'over':pct>=80?'warning':'ok',pct,message:pct>=100?`Forecast is ${pct}% of budget — bill shock risk. Act on critical findings now.`:pct>=80?`Forecast is ${pct}% of budget — approaching the guardrail.`:`Forecast is ${pct}% of budget — inside the guardrail.`};
 }
-// --- Mock integrations (demo only — no real credentials, no live calls). -----
-// Real adapters plug in here later: see docs/BACKEND.md. Each adapter only
-// needs connect() / disconnect() / testAlert() to go live.
+// --- Real integrations (v1.2.0): read-only cloud adapters + real Slack send.
+// Cloud credentials are NEVER collected in the browser and NEVER stored in the
+// database. They live only as server environment variables (see docs/BACKEND.md).
+// Each adapter reports its real status: 'live' (credentials present and the last
+// live call succeeded), 'needs-credentials' (env vars missing), or 'error'.
+// Slack is the exception: its webhook URL is stored server-side in the workspace
+// (it is a send-only URL, revocable in Slack) and a test alert really POSTs to it.
 export const INTEGRATIONS=[
-  {id:'aws',name:'AWS',kind:'cloud',icon:'☁️',desc:'Read-only Cost Explorer + resource inventory (CUR / Cost Explorer CSV).',setup:'Export a Cost Explorer CSV or CUR report, then import it on the Scan page.'},
-  {id:'azure',name:'Azure',kind:'cloud',icon:'🔷',desc:'Read-only Cost Management export + VM/disk inventory.',setup:'Cost Management → Exports → daily CSV, then import it on the Scan page.'},
-  {id:'gcp',name:'GCP',kind:'cloud',icon:'🌐',desc:'Read-only billing export (BigQuery / CSV) + Compute inventory.',setup:'Billing → Billing export → CSV, then import it on the Scan page.'},
-  {id:'slack',name:'Slack alerts',kind:'alert',icon:'💬',desc:'Post budget warnings and critical waste findings to a channel.',setup:'Paste a Slack webhook URL (demo: any value works — nothing is actually sent).'},
+  {id:'aws',name:'AWS',kind:'cloud',icon:'☁️',desc:'Read-only Cost Explorer (GetCostAndUsage) + CUR / Cost Explorer CSV import.',setup:'Set AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (read-only billing policy, e.g. AWSBillingReadOnlyAccess) as server env vars, then Sync. Or import a CUR CSV on the Scan page — no credentials needed.'},
+  {id:'azure',name:'Azure',kind:'cloud',icon:'🔷',desc:'Read-only Cost Management query API + Cost Management CSV export import.',setup:'Set AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_SUBSCRIPTION_ID (Cost Management Reader) as server env vars, then Sync. Or import a Cost Management CSV on the Scan page.'},
+  {id:'gcp',name:'GCP',kind:'cloud',icon:'🌐',desc:'Read-only billing export via BigQuery + billing CSV import.',setup:'Set GCP_SERVICE_ACCOUNT_JSON (billing viewer service account) and GCP_BILLING_TABLE (project.dataset.gcp_billing_export_v1_XXXX) as server env vars, then Sync. Or import a billing CSV on the Scan page.'},
+  {id:'slack',name:'Slack alerts',kind:'alert',icon:'💬',desc:'Post budget warnings and critical waste findings to a channel.',setup:'Save a Slack incoming-webhook URL below. A test alert really sends to that channel; without a webhook it is a preview only.'},
 ];
 export function slackAlertPreview(analysis,budget){
   const s=analysis.summary;const b=budgetStatus(s.totalMonthly,budget);

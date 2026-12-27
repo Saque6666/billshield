@@ -28,16 +28,17 @@ test('forecast: breach month and optimised line',()=>{
   const ok=forecast(5000,10000,3,5,1000);assert.equal(ok.breachMonth,null)});
 test('forecast in analyze summary uses budget',()=>{const r=analyze(SAMPLE,{budget:10000});assert.equal(r.summary.forecast.breachMonth,1);assert.ok(r.summary.gpu.spend>6000);assert.equal(r.summary.byEnv.production>0,true)});
 test('slack preview names top savings, no send',()=>{const r=analyze(SAMPLE);const p=slackAlertPreview(r,10000);assert.equal(p.channel,'#cloud-costs');assert.match(p.text,/BillShield alert/);assert.match(p.text,/Idle GPU/)});
-test('integrations list is mock-only: AWS, Azure, GCP, Slack',()=>{assert.deepEqual(INTEGRATIONS.map(i=>i.id),['aws','azure','gcp','slack']);assert.ok(INTEGRATIONS.every(i=>i.desc))});
+test('integrations list is real (not mock): AWS, Azure, GCP, Slack',()=>{assert.deepEqual(INTEGRATIONS.map(i=>i.id),['aws','azure','gcp','slack']);assert.ok(INTEGRATIONS.every(i=>i.desc))});
 test('browser engine copy stays in sync with src',()=>{assert.equal(browserEngine.SAMPLE.length,SAMPLE.length);assert.equal(browserEngine.analyze(SAMPLE).summary.wasteMonthly,analyze(SAMPLE).summary.wasteMonthly);assert.equal(typeof browserEngine.parseCSVReport,'function');assert.equal(typeof browserEngine.forecast,'function')});
 test('integrations + forecast APIs',async()=>{
   await new Promise(r=>server.listen(0,r));const base='http://127.0.0.1:'+server.address().port;
   try{
-    const ig=await (await fetch(base+'/api/integrations')).json();assert.equal(ig.integrations.length,4);assert.equal(ig.demo,true);
+    const ig=await (await fetch(base+'/api/integrations')).json();assert.equal(ig.integrations.length,4);assert.equal(ig.demo,false);
+    assert.ok(ig.integrations.every(i=>i.status));assert.equal(ig.integrations.find(i=>i.id==='aws').status,'needs-credentials');
     const tc=await (await fetch(base+'/api/integrations/slack/test-alert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({resources:SAMPLE,budget:10000})})).json();assert.ok(tc.ok);assert.match(tc.preview.text,/BillShield alert/);
     const bad=await fetch(base+'/api/integrations/nope/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(bad.status,404);
     const fc=await (await fetch(base+'/api/forecast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({totalMonthly:9500,wasteMonthly:3000,budget:10000})})).json();assert.equal(fc.forecast.breachMonth,3);assert.equal(fc.budget.state,'warning');
-    const h=await (await fetch(base+'/api/health')).json();assert.equal(h.version,'1.1.0');
+    const h=await (await fetch(base+'/api/health')).json();assert.equal(h.version,'1.2.0');
   }finally{server.close()}
 });
 test('HTTP health, pages, analyze API, SAQUE credit, no founder name',async()=>{
