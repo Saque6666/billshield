@@ -96,6 +96,12 @@ test('remediation: dry-run plans without calling AWS; fake ids refused',async()=
     const gcp=await remediate({provider:'gcp',action:'stop-instance',resourceId:'i-0abc1234def56789'});
     assert.equal(gcp.ok,false);assert.match(gcp.error,/AWS only/);
   }finally{delete process.env.AWS_ACCESS_KEY_ID;delete process.env.AWS_SECRET_ACCESS_KEY}
+  // Dry-run planning works with no credentials at all (it calls nothing);
+  // only real execution needs them.
+  const noCreds=await remediate({provider:'aws',action:'stop-instance',resourceId:'i-0abc1234def56789',dryRun:true,confirm:false});
+  assert.equal(noCreds.ok,true);assert.equal(noCreds.dryRun,true);
+  const noCredsExec=await remediate({provider:'aws',action:'stop-instance',resourceId:'i-0abc1234def56789',dryRun:false,confirm:true});
+  assert.equal(noCredsExec.ok,false);assert.equal(noCredsExec.status,'needs-credentials');
 });
 
 test('HTTP: full account flow — signup, workspace persist, scans, logout',async()=>{

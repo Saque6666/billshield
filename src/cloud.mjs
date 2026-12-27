@@ -200,8 +200,8 @@ export async function cloudSync(provider) {
 // or CSV-only resource id is refused, never executed against a lookalike.
 export async function remediate({provider, action, resourceId, tag, dryRun = true, confirm = false}) {
   if (provider !== 'aws') return {ok: false, error: 'Remediation is implemented for AWS only so far. Azure/GCP remediation is a future step.'};
-  const st = cloudStatus().aws;
-  if (!st.configured) return {ok: false, status: 'needs-credentials', missing: st.missing, error: 'AWS credentials are not configured on the server.'};
+  // Validate the action + id BEFORE the credentials check, so a dry-run plan
+  // (and a refusal for a fake id) works even before credentials are wired.
   const region = process.env.AWS_REGION || 'us-east-1';
   let params;
   if (action === 'stop-instance') {
@@ -216,6 +216,8 @@ export async function remediate({provider, action, resourceId, tag, dryRun = tru
   }
   const plan = {provider: 'aws', action, resourceId, region, params};
   if (dryRun || !confirm) return {ok: true, dryRun: true, plan, message: 'Dry run — nothing was executed. Pass confirm:true to execute for real.'};
+  const st = cloudStatus().aws;
+  if (!st.configured) return {ok: false, status: 'needs-credentials', missing: st.missing, error: 'AWS credentials are not configured on the server.'};
   try {
     const body = new URLSearchParams(params).toString();
     const {text} = await awsPost({service: 'ec2', region, host: `ec2.${region}.amazonaws.com`, path: '/', body, contentType: 'application/x-www-form-urlencoded; charset=utf-8'});
