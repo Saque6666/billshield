@@ -33,7 +33,7 @@ npm test    # 26 tests
 |---|---|---|
 | Postgres (`DATABASE_URL`) | env var set | Yes — production path. Provision via Vercel Marketplace (Neon) — see `docs/BACKEND.md`. |
 | Vercel Blob (`BLOB_READ_WRITE_TOKEN`) | store connected | Yes — a `billshield-data` Blob store is provisioned (id `store_gvKbus1HCkPomKx6`); connect it to the project to wire the token. |
-| File (`BILLSHIELD_DATA_DIR`, default `./data`) | otherwise | Yes locally / self-hosted. **Ephemeral on Vercel serverless** — `/api/health` reports `persistence.ephemeral:true` in that case. |
+| File (`BILLSHIELD_DATA_DIR`, default `./data`, `/tmp` on Vercel) | otherwise | Yes locally / self-hosted. **Ephemeral on Vercel serverless** — `/api/health` reports `persistence.ephemeral:true` in that case. |
 
 Live deployment currently has **no Postgres/Blob backend wired** (connecting the store needs a Vercel dashboard step — see `docs/BACKEND.md`), so accounts and scans on the live site are ephemeral until that step is done. The app says so on the Settings page and in `/api/health` — it never pretends otherwise.
 

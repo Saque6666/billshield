@@ -12,7 +12,8 @@
 //      holds the whole database document. Durable on serverless; fine for
 //      single-user / small-team scale, not for high concurrency.
 //   3. File — default. A JSON file under BILLSHIELD_DATA_DIR (default
-//      ./data/billshield.json). Real persistence for self-hosted / local runs.
+//      ./data/billshield.json, or /tmp/billshield-data on Vercel where only
+//      /tmp is writable). Real persistence for self-hosted / local runs.
 //      On Vercel serverless WITHOUT a Blob/Postgres backend the filesystem is
 //      ephemeral — /api/health reports persistence:'ephemeral' in that case
 //      so nobody mistakes it for durable storage.
@@ -22,6 +23,7 @@
 //   session:   {tokenHash, userId, expiresAt}
 //   workspace: {resources, budget, done, profile, connections, scans}
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
@@ -31,7 +33,10 @@ const clone = o => JSON.parse(JSON.stringify(o));
 // ---------------------------------------------------------------- file store
 export class FileStore {
   constructor(dir) {
-    this.dir = dir || process.env.BILLSHIELD_DATA_DIR || path.join(process.cwd(), 'data');
+    // On Vercel serverless only /tmp is writable — /var/task is read-only,
+    // so the default file dir must be /tmp there (still ephemeral, but it
+    // works instead of crashing signup with EROFS).
+    this.dir = dir || process.env.BILLSHIELD_DATA_DIR || (process.env.VERCEL ? path.join(os.tmpdir(), 'billshield-data') : path.join(process.cwd(), 'data'));
     this.file = path.join(this.dir, 'billshield.json');
     this.kind = 'file';
     this.ephemeral = !!process.env.VERCEL; // serverless fs does not survive
